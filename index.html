@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Storm Cam</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600&family=Oswald:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{--panel:rgba(10,14,26,.9);--ink:#e8eefc;--dim:#8f9bb8;--acc:#9fd0ff;--hot:#ffe27a;--line:rgba(159,208,255,.18)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#000;color:var(--ink);font:15px/1.4 Barlow,system-ui,sans-serif;overflow:hidden}
+button,label.btn{font:600 15px Barlow,system-ui,sans-serif;color:var(--ink);background:rgba(255,255,255,.08);border:1px solid var(--line);border-radius:12px;min-height:44px;padding:0 14px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+button:hover,label.btn:hover{background:rgba(159,208,255,.16)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+#cv{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;display:block;touch-action:manipulation;cursor:crosshair}
+
+#start{position:fixed;inset:0;z-index:20;display:grid;place-items:center;padding:24px;background:radial-gradient(ellipse at 50% 0%,#243457 0%,#0b1020 55%,#04060c 100%)}
+#start .box{max-width:440px;text-align:center}
+#start h1{font:700 clamp(44px,10vw,72px)/1 Oswald,sans-serif;margin:0 0 10px;letter-spacing:.02em;text-shadow:0 0 30px rgba(159,208,255,.6)}
+#start p{color:var(--dim);margin:0 0 22px}
+#start .go{background:var(--acc);color:#071022;border:0;font-size:18px;padding:0 28px;min-height:52px}
+#start .or{display:block;margin:16px 0 0;color:var(--dim)}
+#err{color:#ffb0a8;margin-top:14px;min-height:1.4em}
+#boltSvg{width:120px;height:120px;display:block;margin:0 auto 6px;filter:drop-shadow(0 0 14px #9fd0ff)}
+
+#bar{position:fixed;left:0;right:0;bottom:0;z-index:10;display:flex;gap:8px;justify-content:center;flex-wrap:wrap;padding:12px max(12px,env(safe-area-inset-left)) calc(12px + env(safe-area-inset-bottom));background:linear-gradient(transparent,rgba(0,0,0,.65))}
+#strikeBtn{background:var(--hot);color:#1d1600;border:0;font-size:17px;padding:0 22px}
+#recBtn.on{background:#e5344a;border-color:#e5344a}
+#recTime{position:fixed;top:calc(12px + env(safe-area-inset-top));left:14px;z-index:10;font:600 14px Barlow;background:#e5344a;padding:4px 10px;border-radius:8px;display:none}
+
+#panel{position:fixed;top:0;right:0;bottom:0;width:340px;z-index:15;background:var(--panel);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-left:1px solid var(--line);overflow-y:auto;padding:16px 18px 90px;transform:translateX(105%);transition:transform .25s ease}
+#panel.open{transform:none}
+#panel h2{font:500 22px Oswald,sans-serif;margin:0;display:flex;justify-content:space-between;align-items:center}
+#panel h3{font:600 13px Barlow;color:var(--dim);margin:20px 0 8px}
+.presets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:12px}
+.row{margin:10px 0}
+.row .top{display:flex;justify-content:space-between;gap:8px}
+.row output{color:var(--acc);font-variant-numeric:tabular-nums;white-space:nowrap}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px;margin:2px 0 0}
+.chk{display:flex;align-items:center;gap:10px;min-height:40px;cursor:pointer}
+.chk input{width:20px;height:20px;accent-color:var(--acc)}
+.sw{display:flex;gap:8px;flex-wrap:wrap}
+.sw label{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:13px;color:var(--dim);cursor:pointer}
+.sw input{appearance:none;-webkit-appearance:none;width:36px;height:36px;border-radius:50%;border:2px solid transparent;margin:0;cursor:pointer;box-shadow:0 0 12px var(--c);background:var(--c)}
+.sw input:checked{border-color:#fff}
+.hint{color:var(--dim);font-size:13px;margin-top:18px}
+@media(max-width:700px){#panel{top:auto;left:0;width:auto;height:62vh;border-left:0;border-top:1px solid var(--line);border-radius:18px 18px 0 0;transform:translateY(105%)}}
+</style>
+</head>
+<body>
+<canvas id="cv" aria-label="Camera with lightning effect"></canvas>
+
+<div id="start">
+  <div class="box">
+    <svg id="boltSvg" viewBox="0 0 100 100" aria-hidden="true"><path d="M58 4 26 54h20L36 96l38-56H52L66 4Z" fill="#e8f3ff"/></svg>
+    <h1>Storm Cam</h1>
+    <p>A live lightning filter for your camera. Tap the picture to strike exactly where you want.</p>
+    <button class="go" id="goBtn">Start camera</button>
+    <span class="or">or <label class="btn" style="min-height:36px">use a video or photo<input type="file" id="fileIn" accept="video/*,image/*" hidden></label></span>
+    <div id="err" role="alert"></div>
+  </div>
+</div>
+
+<div id="recTime">● REC 0:00</div>
+
+<div id="bar">
+  <button id="strikeBtn">⚡ Strike</button>
+  <button id="recBtn">Record</button>
+  <button id="snapBtn">Photo</button>
+  <button id="flipBtn">Flip camera</button>
+  <button id="setBtn" aria-controls="panel">Settings</button>
+</div>
+
+<aside id="panel" aria-label="Storm settings">
+  <h2>Storm settings <button id="closeBtn" aria-label="Close settings">✕</button></h2>
+  <div class="presets">
+    <button data-p="drizzle">Drizzle</button>
+    <button data-p="storm">Thunderstorm</button>
+    <button data-p="heat">Heat lightning</button>
+    <button data-p="apoc">Apocalypse</button>
+  </div>
+  <div id="controls"></div>
+  <h3>Bolt colour</h3>
+  <div class="sw" id="tints"></div>
+  <h3>Options</h3>
+  <label class="chk"><input type="checkbox" id="auto" checked> Automatic strikes</label>
+  <label class="chk"><input type="checkbox" id="mirror"> Mirror image</label>
+  <p class="hint">Space bar or the Strike button fires a bolt. Tap or click the picture to aim one. Recordings include the thunder and rain sound.</p>
+</aside>
+
+<video id="vid" playsinline muted hidden></video>
+
+<script>
+{
+const $ = s => document.querySelector(s);
+const cv = $('#cv'), ctx = cv.getContext('2d'), video = $('#vid');
+const rand = (a, b) => a + Math.random() * (b - a);
+
+// ---------- settings ----------
+const CTRL = [
+  ['Lightning', [
+    ['freq', 'Strikes per minute', 0, 60, 1, 8, ''],
+    ['sheet', 'Cloud flashes per minute', 0, 60, 1, 6, ''],
+    ['flash', 'Flash brightness', 0, 100, 1, 75, '%'],
+    ['bolt', 'Bolt thickness', 1, 10, 0.5, 4, ''],
+    ['branch', 'Branching', 0, 100, 1, 50, '%'],
+    ['jag', 'Jaggedness', 0, 100, 1, 55, '%'],
+    ['restrike', 'Flicker / restrikes', 0, 6, 1, 3, ''],
+  ]],
+  ['Thunder', [
+    ['thunder', 'Thunder strength', 0, 100, 1, 70, '%'],
+    ['dist', 'Storm distance', 0.2, 6, 0.1, 1.5, ' km'],
+  ]],
+  ['Atmosphere', [
+    ['dark', 'Storm darkness', 0, 100, 1, 55, '%'],
+    ['desat', 'Desaturation', 0, 100, 1, 50, '%'],
+    ['rain', 'Rain amount', 0, 100, 1, 40, '%'],
+    ['rainvol', 'Rain sound', 0, 100, 1, 30, '%'],
+    ['wind', 'Wind', -100, 100, 1, 15, ''],
+  ]],
+];
+const PRESETS = {
+  drizzle: {freq:2, sheet:4, flash:45, bolt:2, branch:30, jag:50, restrike:1, thunder:35, dist:4, dark:30, desat:30, rain:55, rainvol:40, wind:10},
+  storm:   {freq:8, sheet:6, flash:75, bolt:4, branch:50, jag:55, restrike:3, thunder:70, dist:1.5, dark:55, desat:50, rain:40, rainvol:30, wind:15},
+  heat:    {freq:3, sheet:20, flash:55, bolt:3, branch:65, jag:55, restrike:2, thunder:15, dist:5.5, dark:45, desat:35, rain:0, rainvol:0, wind:0},
+  apoc:    {freq:40, sheet:30, flash:100, bolt:8, branch:90, jag:75, restrike:6, thunder:100, dist:0.3, dark:82, desat:75, rain:90, rainvol:70, wind:45},
+};
+const TINTS = [['Ice', '#a9cfff'], ['Violet', '#c9a2ff'], ['Gold', '#ffd98a'], ['Toxic', '#a8ff9e'], ['Blood', '#ff8a8a']];
+const S = {tint: TINTS[0][1]};
+CTRL.forEach(([, list]) => list.forEach(c => S[c[0]] = c[5]));
+try { Object.assign(S, JSON.parse(localStorage.getItem('stormcam') || '{}')); } catch (e) {}
+const save = () => { try { localStorage.setItem('stormcam', JSON.stringify(S)); } catch (e) {} };
+
+const fmt = (c, v) => (c[4] < 1 ? (+v).toFixed(1) : v) + c[6];
+$('#controls').innerHTML = CTRL.map(([title, list]) => `<h3>${title}</h3>` + list.map(c =>
+  `<div class="row"><div class="top"><label for="r_${c[0]}">${c[1]}</label><output id="o_${c[0]}"></output></div>
+   <input type="range" id="r_${c[0]}" min="${c[2]}" max="${c[3]}" step="${c[4]}"></div>`).join('')).join('');
+const allCtrls = CTRL.flatMap(g => g[1]);
+function syncUI() {
+  allCtrls.forEach(c => { $('#r_' + c[0]).value = S[c[0]]; $('#o_' + c[0]).textContent = fmt(c, S[c[0]]); });
+  document.querySelectorAll('#tints input').forEach(i => i.checked = i.value === S.tint);
+  applyAudio(); resetRain();
+}
+allCtrls.forEach(c => $('#r_' + c[0]).addEventListener('input', e => {
+  S[c[0]] = +e.target.value; $('#o_' + c[0]).textContent = fmt(c, S[c[0]]);
+  if (c[0] === 'freq') nextStrike = now + gap(S.freq);
+  if (c[0] === 'sheet') nextSheet = now + gap(S.sheet);
+  if (c[0] === 'rain') resetRain();
+  applyAudio(); save();
+}));
+$('#tints').innerHTML = TINTS.map(([n, c]) => `<label><input type="radio" name="tint" value="${c}" style="--c:${c}" aria-label="${n}">${n}</label>`).join('');
+$('#tints').addEventListener('change', e => { S.tint = e.target.value; save(); });
+document.querySelectorAll('[data-p]').forEach(b => b.addEventListener('click', () => { Object.assign(S, PRESETS[b.dataset.p]); syncUI(); save(); }));
+$('#setBtn').onclick = () => $('#panel').classList.toggle('open');
+$('#closeBtn').onclick = () => $('#panel').classList.remove('open');
+
+// ---------- audio ----------
+let ac = null, master, comp, white, brown, rainGain, recDest;
+function noiseBuf(sec, isBrown) {
+  const b = ac.createBuffer(1, ac.sampleRate * sec, ac.sampleRate), d = b.getChannelData(0);
+  let last = 0;
+  for (let i = 0; i < d.length; i++) {
+    const w = Math.random() * 2 - 1;
+    if (isBrown) { last = (last + 0.02 * w) / 1.02; d[i] = last * 3.5; } else d[i] = w;
+  }
+  return b;
+}
+function initAudio() {
+  if (ac) return;
+  try {
+    ac = new (window.AudioContext || window.webkitAudioContext)();
+    comp = ac.createDynamicsCompressor();
+    comp.connect(ac.destination);
+    if (ac.createMediaStreamDestination) { recDest = ac.createMediaStreamDestination(); comp.connect(recDest); }
+    master = ac.createGain(); master.connect(comp);
+    white = noiseBuf(4, false); brown = noiseBuf(12, true);
+    const r = ac.createBufferSource(); r.buffer = white; r.loop = true;
+    const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2200; bp.Q.value = 0.4;
+    const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 7000;
+    rainGain = ac.createGain(); rainGain.gain.value = 0;
+    r.connect(bp).connect(lp).connect(rainGain).connect(comp); r.start();
+    applyAudio();
+  } catch (e) { ac = null; }
+}
+function applyAudio() {
+  if (!ac) return;
+  master.gain.setTargetAtTime(S.thunder / 100, ac.currentTime, 0.05);
+  rainGain.gain.setTargetAtTime((S.rainvol / 100) * (0.25 + S.rain / 100) * 0.35, ac.currentTime, 0.2);
+}
+function thunder(delay, dist) {
+  if (!ac || S.thunder <= 0) return;
+  const t = ac.currentTime + delay, near = Math.max(0, 1 - dist / 2.5);
+  const amp = 1.3 / (0.6 + dist * 0.45), dur = 2.5 + dist * 1.1 + Math.random() * 2.5;
+  // rolling rumble
+  const s = ac.createBufferSource(); s.buffer = brown; s.loop = true;
+  const lp = ac.createBiquadFilter(); lp.type = 'lowpass';
+  lp.frequency.setValueAtTime(140 + near * 700, t);
+  lp.frequency.exponentialRampToValueAtTime(60, t + dur);
+  const g = ac.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(amp * (0.6 + near * 0.4), t + 0.06 + dist * 0.12);
+  for (let tt = t + 0.2 + dist * 0.12; tt < t + dur; tt += 0.12 + Math.random() * 0.45)
+    g.gain.linearRampToValueAtTime(amp * (0.2 + Math.random() * 0.8) * Math.pow(1 - (tt - t) / dur, 1.4) + 0.0001, tt);
+  g.gain.linearRampToValueAtTime(0.0001, t + dur + 0.3);
+  s.connect(lp).connect(g).connect(master);
+  s.start(t, Math.random() * 8); s.stop(t + dur + 0.4);
+  // sharp crack when close
+  if (near > 0.05) {
+    const c = ac.createBufferSource(); c.buffer = white;
+    const hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 500;
+    const cg = ac.createGain();
+    cg.gain.setValueAtTime(amp * near * 1.3, t);
+    cg.gain.exponentialRampToValueAtTime(0.001, t + 0.25 + near * 0.3);
+    c.connect(hp).connect(cg).connect(master);
+    c.start(t, Math.random() * 3); c.stop(t + 0.7);
+  }
+}
+
+// ---------- source (camera / file) ----------
+let src = null, facing = 'user', stream = null, img = null;
+async function startCam() {
+  $('#err').textContent = '';
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: facing, width: {ideal: 1280}, height: {ideal: 720}}, audio: false});
+  } catch (e) {
+    $('#err').textContent = 'Camera unavailable (' + (e.name || 'error') + '). Allow camera access, or pick a video or photo instead.';
+    return false;
+  }
+  video.srcObject = stream; video.loop = false;
+  await video.play().catch(() => {});
+  src = video; img = null;
+  $('#mirror').checked = facing === 'user';
+  return true;
+}
+$('#goBtn').onclick = async () => { initAudio(); if (await startCam()) begin(); };
+$('#flipBtn').onclick = () => { if (img || !stream) return; facing = facing === 'user' ? 'environment' : 'user'; startCam(); };
+$('#fileIn').onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  initAudio();
+  const url = URL.createObjectURL(f);
+  if (f.type.startsWith('image/')) { img = new Image(); img.onload = () => { src = img; begin(); }; img.src = url; }
+  else { video.srcObject = null; video.src = url; video.loop = true; video.play().then(() => { src = video; img = null; begin(); }).catch(() => $('#err').textContent = 'That video could not be played.'); }
+  $('#mirror').checked = false;
+};
+let started = false;
+function begin() { $('#start').style.display = 'none'; if (ac && ac.state === 'suspended') ac.resume(); if (!started) { started = true; requestAnimationFrame(frame); } }
+
+// ---------- lightning ----------
+let W = 0, H = 0, k = 1, now = 0, last = 0, nextStrike = 0, nextSheet = 0, vign = null;
+const events = [];
+const gap = perMin => perMin > 0 ? -Math.log(1 - Math.random()) * 60 / perMin : Infinity;
+
+function genPath(x0, y0, x1, y1, jag, iters) {
+  let p = [[x0, y0], [x1, y1]], d = Math.hypot(x1 - x0, y1 - y0) * 0.17 * jag;
+  for (let i = 0; i < iters; i++) {
+    const n = [p[0]];
+    for (let j = 0; j < p.length - 1; j++) {
+      const a = p[j], b = p[j + 1], dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1, o = (Math.random() * 2 - 1) * d;
+      n.push([(a[0] + b[0]) / 2 - dy / L * o, (a[1] + b[1]) / 2 + dx / L * o], b);
+    }
+    p = n; d *= 0.53;
+  }
+  return p;
+}
+function genBolt(x0, y0, x1, y1, w, depth, out) {
+  const p = genPath(x0, y0, x1, y1, 0.3 + S.jag / 100 * 1.2, 7 - depth);
+  out.push({p, w, depth});
+  if (depth >= 3) return out;
+  const chance = S.branch / 100 * (depth ? 0.03 : 0.06);
+  const dir = Math.atan2(y1 - y0, x1 - x0);
+  for (let i = 3; i < p.length - 3; i++) {
+    if (Math.random() >= chance) continue;
+    const [px, py] = p[i], ang = dir + (Math.random() < 0.5 ? -1 : 1) * rand(0.35, 1.0);
+    const len = Math.hypot(x1 - px, y1 - py) * rand(0.2, 0.55);
+    if (len > 12 * k) genBolt(px, py, px + Math.cos(ang) * len, py + Math.sin(ang) * len, w * 0.5, depth + 1, out);
+  }
+  return out;
+}
+function renderBolt(paths, tint) {
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d'); g.lineCap = g.lineJoin = 'round';
+  const passes = [[3.2, tint, 0.45, 34], [1.6, tint, 0.85, 12], [0.6, '#ffffff', 1, 4]];
+  for (const [mul, col, a, blur] of passes) {
+    g.strokeStyle = col; g.shadowColor = tint; g.shadowBlur = blur * k;
+    for (const {p, w, depth} of paths) {
+      g.globalAlpha = a * (1 - depth * 0.22);
+      g.lineWidth = Math.max(0.6, w * mul * k);
+      g.beginPath(); g.moveTo(p[0][0], p[0][1]);
+      for (let i = 1; i < p.length; i++) g.lineTo(p[i][0], p[i][1]);
+      g.stroke();
+    }
+  }
+  return c;
+}
+function pulses(n, base) {
+  const out = [{t: 0, a: base}]; let t = 0;
+  for (let i = 0; i < n; i++) { t += rand(0.05, 0.16); out.push({t, a: base * rand(0.35, 0.95)}); }
+  return out;
+}
+function strike(tx, ty) {
+  if (!W) return;
+  let x1, y1;
+  if (tx != null) { x1 = tx; y1 = ty; } else { x1 = rand(0.05, 0.95) * W; y1 = H * rand(0.55, 1.05); }
+  const x0 = x1 + rand(-0.3, 0.3) * W, y0 = -20;
+  const paths = genBolt(x0, y0, x1, y1, S.bolt, 0, []);
+  const n = Math.round(S.restrike * rand(0.5, 1.2));
+  events.push({t0: now, x: x0, bolt: renderBolt(paths, S.tint), p: pulses(n, 1), tint: S.tint});
+  thunder(Math.max(0.15, S.dist * 2.9 * rand(0.7, 1.3)), S.dist);
+}
+function sheetFlash() {
+  events.push({t0: now, x: rand(0, W), bolt: null, p: pulses(Math.floor(rand(0, 3)), rand(0.25, 0.6)), tint: S.tint});
+  thunder(S.dist * 2.9 * rand(1.3, 2.2), S.dist * 1.8);
+}
+function level(e) {
+  let I = 0;
+  for (const p of e.p) { const d = now - e.t0 - p.t; if (d >= 0) I += p.a * Math.exp(-d / 0.07); }
+  return I;
+}
+
+// ---------- rain ----------
+let drops = [];
+function resetRain() {
+  const n = Math.round(S.rain / 100 * 700 * Math.max(0.4, (W * H) / (1280 * 720)));
+  drops = Array.from({length: n}, () => ({x: rand(-0.2, 1.2) * W, y: rand(0, H), v: rand(0.9, 1.6), l: rand(10, 26)}));
+}
+
+// ---------- render loop ----------
+function size() {
+  let sw = src.videoWidth || src.naturalWidth || 1280, sh = src.videoHeight || src.naturalHeight || 720;
+  const s = Math.min(1, 1280 / Math.max(sw, sh)); sw = Math.round(sw * s); sh = Math.round(sh * s);
+  if (sw === W && sh === H) return;
+  W = cv.width = sw; H = cv.height = sh; k = Math.max(W, H) / 1000;
+  vign = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.75);
+  vign.addColorStop(0, 'rgba(0,0,0,0)'); vign.addColorStop(1, 'rgba(0,0,8,0.65)');
+  resetRain();
+}
+function frame(ms) {
+  now = ms / 1000; const dt = Math.min(0.05, now - (last || now)); last = now;
+  if (src) size();
+  if (!nextStrike) { nextStrike = now + 1.5; nextSheet = now + gap(S.sheet); }
+  if ($('#auto').checked) {
+    if (now > nextStrike) { strike(); nextStrike = now + gap(S.freq); }
+    if (now > nextSheet) { sheetFlash(); nextSheet = now + gap(S.sheet); }
+  }
+  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  if (src && (src !== video || video.readyState >= 2)) {
+    ctx.save();
+    if ($('#mirror').checked) { ctx.translate(W, 0); ctx.scale(-1, 1); }
+    ctx.drawImage(src, 0, 0, W, H); ctx.restore();
+  }
+  // total flash
+  let F = 0;
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i]; e.I = level(e); F += e.I;
+    if (now - e.t0 > e.p[e.p.length - 1].t + 0.8) events.splice(i, 1);
+  }
+  F = Math.min(1.2, F) * (S.flash / 100);
+  // storm grade
+  if (S.desat > 0) { ctx.globalCompositeOperation = 'saturation'; ctx.globalAlpha = S.desat / 100; ctx.fillStyle = '#808080'; ctx.fillRect(0, 0, W, H); }
+  ctx.globalCompositeOperation = 'multiply'; ctx.globalAlpha = (S.dark / 100) * Math.max(0, 1 - F * 0.9);
+  ctx.fillStyle = '#16203c'; ctx.fillRect(0, 0, W, H);
+  // flash light, strongest near each bolt
+  ctx.globalCompositeOperation = 'screen';
+  for (const e of events) {
+    const a = Math.min(1, e.I) * (S.flash / 100) * (e.bolt ? 0.9 : 0.6);
+    if (a < 0.01) continue;
+    const g = ctx.createRadialGradient(e.x, 0, 0, e.x, 0, Math.max(W, H) * 1.1);
+    g.addColorStop(0, e.tint); g.addColorStop(0.5, 'rgba(160,180,220,0.5)'); g.addColorStop(1, 'rgba(60,70,100,0.15)');
+    ctx.globalAlpha = a; ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  }
+  if (F > 0.05) { ctx.globalCompositeOperation = 'overlay'; ctx.globalAlpha = Math.min(0.6, F * 0.5); ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H); }
+  // bolts
+  ctx.globalCompositeOperation = 'lighter';
+  for (const e of events) if (e.bolt && e.I > 0.04) { ctx.globalAlpha = Math.min(1, e.I); ctx.drawImage(e.bolt, 0, 0); }
+  // rain
+  ctx.globalCompositeOperation = 'source-over';
+  if (drops.length) {
+    const wind = S.wind / 100 * 0.6, sp = 900 * k * dt;
+    ctx.globalAlpha = 1; ctx.strokeStyle = `rgba(205,220,245,${0.22 + Math.min(1, F) * 0.5})`; ctx.lineWidth = Math.max(1, k);
+    ctx.beginPath();
+    for (const d of drops) {
+      d.y += d.v * sp; d.x += d.v * sp * wind;
+      if (d.y > H + 30) { d.y = -30; d.x = rand(-0.2, 1.2) * W; }
+      const lk = d.l * k; ctx.moveTo(d.x, d.y); ctx.lineTo(d.x - wind * lk, d.y - lk);
+    }
+    ctx.stroke();
+  }
+  if (vign) { ctx.globalAlpha = 1 - Math.min(0.7, F); ctx.fillStyle = vign; ctx.fillRect(0, 0, W, H); }
+  ctx.globalAlpha = 1;
+  if (rec) $('#recTime').textContent = '● REC ' + Math.floor((now - recStart) / 60) + ':' + String(Math.floor((now - recStart) % 60)).padStart(2, '0');
+  requestAnimationFrame(frame);
+}
+
+// ---------- interaction ----------
+cv.addEventListener('click', e => {
+  const r = cv.getBoundingClientRect(), s = Math.max(r.width / W, r.height / H);
+  strike((e.clientX - r.left - (r.width - W * s) / 2) / s, (e.clientY - r.top - (r.height - H * s) / 2) / s);
+});
+$('#strikeBtn').onclick = () => strike();
+addEventListener('keydown', e => { if (e.code === 'Space' && e.target.tagName !== 'INPUT') { e.preventDefault(); strike(); } });
+
+function download(blob, name) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 8000);
+}
+$('#snapBtn').onclick = () => cv.toBlob(b => b && download(b, 'storm-cam.png'), 'image/png');
+
+let rec = null, chunks = [], recStart = 0;
+$('#recBtn').onclick = () => {
+  if (rec) { rec.stop(); return; }
+  if (!window.MediaRecorder || !cv.captureStream) { $('#recBtn').textContent = 'Not supported'; return; }
+  const tracks = cv.captureStream(30).getVideoTracks();
+  if (recDest) tracks.push(...recDest.stream.getAudioTracks());
+  const type = ['video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t)) || '';
+  rec = new MediaRecorder(new MediaStream(tracks), type ? {mimeType: type} : {});
+  chunks = [];
+  rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+  rec.onstop = () => {
+    const mt = rec.mimeType || 'video/webm';
+    download(new Blob(chunks, {type: mt}), 'storm-cam.' + (mt.includes('mp4') ? 'mp4' : 'webm'));
+    rec = null; $('#recBtn').classList.remove('on'); $('#recBtn').textContent = 'Record'; $('#recTime').style.display = 'none';
+  };
+  rec.start(250); recStart = now;
+  $('#recBtn').classList.add('on'); $('#recBtn').textContent = 'Stop'; $('#recTime').style.display = 'block';
+};
+
+syncUI();
+}
+</script>
+</body>
+</html>
